@@ -1,0 +1,10 @@
+pluginManagement {
+    // 从 Fabric 官方 Maven 和 Gradle 插件门户解析当前目标的 Loom 插件。
+    repositories {
+        gradlePluginPortal()
+        maven { url = 'https://maven.fabricmc.net/' }
+    }
+}
+
+// 为 1.19.2 Fabric 目标使用独立工程名。
+rootProject.name = 'treasure-map-tweaks-1.19.2-fabric'

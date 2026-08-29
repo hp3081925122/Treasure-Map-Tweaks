@@ -1,0 +1,5 @@
+{
+  "treasure_map_tweaks.distance": "%s 格",
+  "treasure_map_tweaks.command.no_structure": "在配置的搜索半径内没有找到藏宝地点。",
+  "treasure_map_tweaks.command.generated": "已生成用于测试的藏宝图。"
+}

@@ -1,0 +1,76 @@
+plugins {
+    id 'fabric-loom' version "${loom_version}"
+    id 'eclipse'
+    id 'idea'
+}
+
+group = mod_group_id
+version = "${minecraft_version}-fabric-${mod_version}"
+
+base {
+    archivesName = mod_id
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+    withSourcesJar()
+}
+
+repositories {
+    maven {
+        name = 'Fabric'
+        url = 'https://maven.fabricmc.net/'
+    }
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+}
+
+loom {
+    runs {
+        client {
+            client()
+            setConfigName('Treasure Map Tweaks Fabric Client')
+            ideConfigGenerated(true)
+            runDir('run')
+        }
+        server {
+            server()
+            setConfigName('Treasure Map Tweaks Fabric Server')
+            ideConfigGenerated(true)
+            runDir('run')
+        }
+    }
+
+    mixin.setDefaultRefmapName("${mod_id}.refmap.json")
+}
+
+processResources {
+    def replaceProperties = [
+            minecraft_version: minecraft_version,
+            loader_version: loader_version,
+            fabric_version: fabric_version,
+            mod_id: mod_id,
+            mod_name: mod_name,
+            mod_license: mod_license,
+            mod_description: mod_description,
+            version: project.version
+    ]
+
+    inputs.properties replaceProperties
+    filteringCharset = 'UTF-8'
+
+    filesMatching('fabric.mod.json') {
+        expand replaceProperties
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}

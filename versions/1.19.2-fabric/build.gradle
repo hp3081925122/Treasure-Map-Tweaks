@@ -1,0 +1,75 @@
+plugins {
+    // 使用 Fabric Loom 配置 Minecraft、Yarn 映射和 Fabric Loader。
+    id 'fabric-loom' version "${loom_version}"
+    // 使用 Java 插件提供标准编译和打包任务。
+    id 'java'
+}
+
+// 使用模组组名作为 Maven 坐标的组织名。
+group = mod_group_id
+// 使用模组版本作为当前目标的项目版本。
+version = mod_version
+
+// 使用模组 ID 作为正式 JAR 文件名的基础名。
+base {
+    archivesName = mod_id
+}
+
+// 使用 Minecraft 1.19.2 要求的 Java 17 工具链并生成源码 JAR。
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+    withSourcesJar()
+}
+
+// 使用 Fabric 官方 Maven 解析 Loom、Minecraft、Yarn 和 Fabric API。
+repositories {
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+
+// 仅声明当前目标所需的平台依赖，不引入第三方模组。
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+}
+
+// 为当前 Mixin 配置固定默认 refmap 文件名。
+loom {
+    mixin.setDefaultRefmapName("${mod_id}.refmap.json")
+}
+
+// 将 Gradle 属性展开到 Fabric 模组元数据，并统一使用 UTF-8 处理资源。
+processResources {
+    inputs.properties([
+            minecraft_version: minecraft_version,
+            loader_version: loader_version,
+            mod_id: mod_id,
+            mod_name: mod_name,
+            mod_license: mod_license,
+            mod_version: project.version,
+            mod_authors: mod_authors,
+            mod_description: mod_description,
+            fabric_api_version: fabric_api_version
+    ])
+    filteringCharset = 'UTF-8'
+    filesMatching('fabric.mod.json') {
+        expand([
+                minecraft_version: minecraft_version,
+                loader_version: loader_version,
+                mod_id: mod_id,
+                mod_name: mod_name,
+                mod_license: mod_license,
+                mod_version: project.version,
+                mod_authors: mod_authors,
+                mod_description: mod_description,
+                fabric_api_version: fabric_api_version
+        ])
+    }
+}
+
+// 统一 Java 编译编码并限制输出字节码为 Java 17。
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
