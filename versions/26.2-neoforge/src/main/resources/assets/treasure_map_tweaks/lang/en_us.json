@@ -1,0 +1,5 @@
+{
+  "treasure_map_tweaks.distance": "%s Blocks",
+  "treasure_map_tweaks.command.no_structure": "No treasure structure found within the configured search radius.",
+  "treasure_map_tweaks.command.generated": "Generated a treasure map for testing."
+}
