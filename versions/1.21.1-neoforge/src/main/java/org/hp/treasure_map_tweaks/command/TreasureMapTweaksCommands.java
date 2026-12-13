@@ -1,6 +1,7 @@
 package org.hp.treasure_map_tweaks.command;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import java.util.Optional;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -28,7 +29,7 @@ public final class TreasureMapTweaksCommands {
 
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
-        // 注册仅用于验证藏宝图功能的服务端指令。
+        // 注册用于验证藏宝图功能的管理员服务端指令。
         event.getDispatcher().register(
                 Commands.literal("treasure_map_tweaks")
                         .requires(source -> source.hasPermission(2))
@@ -37,22 +38,24 @@ public final class TreasureMapTweaksCommands {
     }
 
     private static int giveTestMap(CommandSourceStack source) throws CommandSyntaxException {
-        // 通过原版探索地图战利品函数生成藏宝图，使测试覆盖实际去重逻辑。
+        // 使用与原版沉船藏宝图一致的参数调用探索地图战利品函数。
         ServerPlayer player = source.getPlayerOrException();
         LootParams params = new LootParams.Builder(player.serverLevel())
                 .withParameter(LootContextParams.ORIGIN, player.position())
                 .withParameter(LootContextParams.THIS_ENTITY, player)
                 .create(LootContextParamSets.CHEST);
-        LootContext lootContext = new LootContext.Builder(params).create(null);
+        LootContext lootContext = new LootContext.Builder(params).create(Optional.empty());
         ItemStack map = ExplorationMapFunction.makeExplorationMap()
                 .setDestination(StructureTags.ON_TREASURE_MAPS)
                 .setMapDecoration(MapDecorationTypes.RED_X)
+                .setZoom((byte) 1)
                 .setSearchRadius(Config.treasureMapSearchRadius)
-                .setSkipKnownStructures(true)
+                .setSkipKnownStructures(false)
                 .build()
                 .apply(new ItemStack(Items.MAP), lootContext);
 
-        if (map.isEmpty()) {
+        // 原版找不到结构时会原样返回空地图 Items.MAP，必须检查是否成功生成 FILLED_MAP。
+        if (!map.is(Items.FILLED_MAP)) {
             source.sendFailure(Component.translatable("treasure_map_tweaks.command.no_structure"));
             return 0;
         }

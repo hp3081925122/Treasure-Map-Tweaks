@@ -1,127 +1,122 @@
 package org.hp.treasure_map_tweaks.mixin;
 
-import com.mojang.logging.LogUtils;
 import java.util.Map;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.saveddata.maps.MapDecoration;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import org.hp.treasure_map_tweaks.Config;
 import org.hp.treasure_map_tweaks.common.TreasureMapData;
-import org.slf4j.Logger;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MapItemSavedData.class)
 public abstract class MapItemSavedDataMixin {
-    private static final Logger LOGGER = LogUtils.getLogger();
+    @Shadow
+    @Final
+    public int centerX;
+
+    @Shadow
+    @Final
+    public int centerZ;
+
+    @Shadow
+    @Final
+    public byte scale;
+
+    @Shadow
+    @Final
+    public ResourceKey<Level> dimension;
+
+    @Shadow
+    @Final
+    private boolean unlimitedTracking;
 
     @Shadow
     @Final
     Map<String, MapDecoration> decorations;
 
     @Shadow
+    private int trackedDecorationCount;
+
+    @Shadow
     abstract void setDecorationsDirty();
 
-    // 每张地图只记录一次关键状态变化，便于确认服务端最终发送的装饰类型。
-    @Unique
-    private boolean treasureMapTweaks$loggedTickHook;
-
-    @Unique
-    private boolean treasureMapTweaks$loggedMissingTarget;
-
-    @Unique
-    private boolean treasureMapTweaks$loggedOffMapCandidate;
-
-    @Unique
-    private boolean treasureMapTweaks$loggedOffMapArrow;
-
-    @Unique
-    private MapDecoration.Type treasureMapTweaks$lastLoggedType;
-
-    @Inject(method = "tickCarriedBy", at = @At("TAIL"))
-    private void treasureMapTweaks$redirectOffMapArrow(Player player, ItemStack stack, CallbackInfo ci) {
-        String id = player.getName().getString();
-        MapDecoration current = decorations.get(id);
-        if (!treasureMapTweaks$loggedTickHook) {
-            LOGGER.info(
-                    "Map tick hook active: enabled={}, player={}, decorationType={}, hasTreasureTarget={}",
-                    Config.enableOffMapDirection,
-                    id,
-                    current == null ? "null" : current.getType(),
-                    TreasureMapData.findTarget((MapItemSavedData) (Object) this) != null
-            );
-            treasureMapTweaks$loggedTickHook = true;
-        }
-
-        if (!Config.enableOffMapDirection || current == null) {
+    // 在原版写入装饰前直接接管藏宝图外的玩家图标，避免与原版每 tick 覆写冲突和重复同步。
+    @Inject(method = "addDecoration", at = @At("HEAD"), cancellable = true)
+    private void treasureMapTweaks$keepOffMapDirectionArrow(
+            MapDecoration.Type type,
+            @Nullable LevelAccessor level,
+            String key,
+            double x,
+            double z,
+            double rotation,
+            @Nullable Component name,
+            CallbackInfo ci
+    ) {
+        if (!Config.enableOffMapDirection || type != MapDecoration.Type.PLAYER) {
             return;
         }
 
-        if (current.getType() != treasureMapTweaks$lastLoggedType) {
-            LOGGER.info(
-                    "Map player decoration state: player={}, type={}, x={}, y={}, rotation={}",
-                    id,
-                    current.getType(),
-                    current.getX(),
-                    current.getY(),
-                    current.getRot()
-            );
-            treasureMapTweaks$lastLoggedType = current.getType();
-        }
-
-        if (current.getType() != MapDecoration.Type.PLAYER_OFF_MAP && current.getType() != MapDecoration.Type.PLAYER_OFF_LIMITS) {
+        int mapScale = 1 << this.scale;
+        float deltaX = (float) (x - (double) this.centerX) / (float) mapScale;
+        float deltaZ = (float) (z - (double) this.centerZ) / (float) mapScale;
+        if (deltaX >= -63.0F && deltaZ >= -63.0F && deltaX <= 63.0F && deltaZ <= 63.0F) {
             return;
         }
 
-        if (!treasureMapTweaks$loggedOffMapCandidate) {
-            LOGGER.info(
-                    "Off-map player decoration candidate: player={}, type={}, x={}, y={}",
-                    id,
-                    current.getType(),
-                    current.getX(),
-                    current.getY()
-            );
-            treasureMapTweaks$loggedOffMapCandidate = true;
+        if ((Math.abs(deltaX) >= 320.0F || Math.abs(deltaZ) >= 320.0F) && !this.unlimitedTracking) {
+            return;
         }
 
         if (TreasureMapData.findTarget((MapItemSavedData) (Object) this) == null) {
-            if (!treasureMapTweaks$loggedMissingTarget) {
-                LOGGER.info("Off-map player decoration skipped because no RED_X decoration is present");
-                treasureMapTweaks$loggedMissingTarget = true;
-            }
             return;
         }
 
-        float wrappedRotation = Mth.wrapDegrees(player.getYRot());
-        wrappedRotation += wrappedRotation < 0.0F ? -8.0F : 8.0F;
-        MapDecoration updated = new MapDecoration(
-                MapDecoration.Type.PLAYER,
-                current.getX(),
-                current.getY(),
-                (byte) ((int) (wrappedRotation * 16.0F / 360.0F)),
-                current.getName()
-        );
-        if (!updated.equals(current)) {
-            decorations.put(id, updated);
-            setDecorationsDirty();
-            if (!treasureMapTweaks$loggedOffMapArrow) {
-                LOGGER.info(
-                        "Off-map player direction arrow applied: player={}, x={}, y={}, playerRotation={}, mapRotation={}",
-                        id,
-                        current.getX(),
-                        current.getY(),
-                        player.getYRot(),
-                        updated.getRot()
-                );
-                treasureMapTweaks$loggedOffMapArrow = true;
-            }
+        byte mapX = (byte) ((int) ((double) (deltaX * 2.0F) + 0.5D));
+        byte mapY = (byte) ((int) ((double) (deltaZ * 2.0F) + 0.5D));
+        if (deltaX <= -63.0F) {
+            mapX = -128;
         }
+        if (deltaZ <= -63.0F) {
+            mapY = -128;
+        }
+        if (deltaX >= 63.0F) {
+            mapX = 127;
+        }
+        if (deltaZ >= 63.0F) {
+            mapY = 127;
+        }
+
+        byte mapRot;
+        if (this.dimension == Level.NETHER && level != null) {
+            int time = (int) (level.getLevelData().getDayTime() / 10L);
+            mapRot = (byte) (time * time * 34187121 + time * 121 >> 15 & 15);
+        } else {
+            double wrapped = Mth.wrapDegrees((float) rotation);
+            wrapped += wrapped < 0.0D ? -8.0D : 8.0D;
+            mapRot = (byte) ((int) (wrapped * 16.0D / 360.0D));
+        }
+
+        MapDecoration updated = new MapDecoration(MapDecoration.Type.PLAYER, mapX, mapY, mapRot, name);
+        MapDecoration previous = this.decorations.put(key, updated);
+        if (!updated.equals(previous)) {
+            if (previous != null && previous.getType().shouldTrackCount()) {
+                --this.trackedDecorationCount;
+            }
+            if (MapDecoration.Type.PLAYER.shouldTrackCount()) {
+                ++this.trackedDecorationCount;
+            }
+            this.setDecorationsDirty();
+        }
+        ci.cancel();
     }
 }

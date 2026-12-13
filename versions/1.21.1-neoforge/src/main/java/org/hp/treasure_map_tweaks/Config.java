@@ -9,7 +9,7 @@ public final class Config {
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
     private static final ModConfigSpec.BooleanValue ENABLE_DISTANCE_DISPLAY = BUILDER
-            .comment("是否显示玩家到藏宝地点的距离。\nWhether to display the distance from the player to the treasure.")
+            .comment("是否在藏宝图上显示玩家到藏宝地点的距离（仅客户端生效）。\nWhether to display the distance from the player to the treasure on the map (client-side only).")
             .define("enableDistanceDisplay", true);
     private static final ModConfigSpec.BooleanValue ENABLE_OFF_MAP_DIRECTION = BUILDER
             .comment("是否在地图外显示玩家朝向箭头。\nWhether to show the player's facing direction arrow while outside the map.")
@@ -31,9 +31,18 @@ public final class Config {
     private Config() {
     }
 
-    // 配置加载或重载时同步运行时开关与搜索半径。
-    static void onLoad(final ModConfigEvent event) {
-        if (event.getConfig().getType() != ModConfig.Type.COMMON) {
+    // 配置首次加载时同步运行时开关与搜索半径。
+    static void onLoad(final ModConfigEvent.Loading event) {
+        sync(event);
+    }
+
+    // 配置热重载时同步运行时开关与搜索半径。
+    static void onReload(final ModConfigEvent.Reloading event) {
+        sync(event);
+    }
+
+    private static void sync(final ModConfigEvent event) {
+        if (event.getConfig().getSpec() != SPEC || event.getConfig().getType() != ModConfig.Type.COMMON) {
             return;
         }
         enableDistanceDisplay = ENABLE_DISTANCE_DISPLAY.get();

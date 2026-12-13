@@ -1,8 +1,8 @@
 package org.hp.treasure_map_tweaks.mixin;
 
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.NbtCompound;
+import org.hp.treasure_map_tweaks.common.PlayerDataAccess;
 import org.hp.treasure_map_tweaks.common.TreasureMapPlayerData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -10,27 +10,26 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// 为玩家提供持久化的藏宝地点集合，替代 Forge 专属的 PlayerPersisted 存储入口。
+// 为玩家实体保存持久化的藏宝地点记录。
 @Mixin(PlayerEntity.class)
-public abstract class PlayerEntityMixin implements TreasureMapPlayerData.Access {
+public abstract class PlayerEntityMixin implements PlayerDataAccess {
     @Unique
-    private final LongOpenHashSet treasureMapTweaks$usedTargets = new LongOpenHashSet();
+    private NbtCompound treasureMapTweaks$data = new NbtCompound();
 
-    // 向普通逻辑暴露当前玩家对象中的去重集合。
     @Override
-    public LongOpenHashSet treasureMapTweaks$getUsedTargets() {
-        return treasureMapTweaks$usedTargets;
+    public NbtCompound treasureMapTweaks$getData() {
+        return treasureMapTweaks$data;
     }
 
     // 在原版玩家自定义数据读取完成后恢复去重记录。
     @Inject(method = "readCustomDataFromNbt", at = @At("TAIL"))
     private void treasureMapTweaks$readUsedTargets(NbtCompound nbt, CallbackInfo ci) {
-        TreasureMapPlayerData.readFromNbt(this, nbt);
+        treasureMapTweaks$data = TreasureMapPlayerData.readFromPlayerNbt(nbt);
     }
 
     // 在原版玩家自定义数据写入完成后保存去重记录。
     @Inject(method = "writeCustomDataToNbt", at = @At("TAIL"))
     private void treasureMapTweaks$writeUsedTargets(NbtCompound nbt, CallbackInfo ci) {
-        TreasureMapPlayerData.writeToNbt(this, nbt);
+        TreasureMapPlayerData.writeToPlayerNbt(treasureMapTweaks$data, nbt);
     }
 }

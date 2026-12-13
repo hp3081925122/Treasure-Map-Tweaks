@@ -1,13 +1,15 @@
 package org.hp.treasure_map_tweaks.common;
 
+import net.minecraft.entity.decoration.ItemFrameEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.FilledMapItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.map.MapIcon;
 import net.minecraft.item.map.MapState;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtList;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
 public final class TreasureMapData {
@@ -34,29 +36,51 @@ public final class TreasureMapData {
         return null;
     }
 
-    // 在玩家主物品栏和副手中查找指定地图 ID 对应的藏宝目标。
+    // 优先查玩家背包、副手与光标，再查附近物品展示框，避免客户端 MapState(center=0,0) 算错坐标。
     @Nullable
-    public static TreasureMapTarget findTarget(PlayerEntity player, int mapId) {
+    public static TreasureMapTarget findTarget(PlayerEntity player, @Nullable World world, int mapId) {
         for (ItemStack stack : player.getInventory().main) {
-            Integer stackMapId = FilledMapItem.getMapId(stack);
-            if (stackMapId != null && stackMapId == mapId) {
-                TreasureMapTarget target = findTarget(stack);
-                if (target != null) {
-                    return target;
-                }
+            TreasureMapTarget target = matchStackTarget(stack, mapId);
+            if (target != null) {
+                return target;
             }
         }
 
         for (ItemStack stack : player.getInventory().offHand) {
-            Integer stackMapId = FilledMapItem.getMapId(stack);
-            if (stackMapId != null && stackMapId == mapId) {
-                return findTarget(stack);
+            TreasureMapTarget target = matchStackTarget(stack, mapId);
+            if (target != null) {
+                return target;
+            }
+        }
+
+        if (player.currentScreenHandler != null) {
+            TreasureMapTarget cursorTarget = matchStackTarget(player.currentScreenHandler.getCursorStack(), mapId);
+            if (cursorTarget != null) {
+                return cursorTarget;
+            }
+        }
+
+        if (world != null) {
+            for (ItemFrameEntity frame : world.getEntitiesByClass(ItemFrameEntity.class, player.getBoundingBox().expand(64.0D), entity -> true)) {
+                TreasureMapTarget frameTarget = matchStackTarget(frame.getHeldItemStack(), mapId);
+                if (frameTarget != null) {
+                    return frameTarget;
+                }
             }
         }
         return null;
     }
 
-    // 从服务端地图状态的 RED_X 图标还原世界坐标。
+    @Nullable
+    private static TreasureMapTarget matchStackTarget(ItemStack stack, int mapId) {
+        Integer stackMapId = FilledMapItem.getMapId(stack);
+        if (stackMapId != null && stackMapId == mapId) {
+            return findTarget(stack);
+        }
+        return null;
+    }
+
+    // 仅供服务端地图状态判断是否存在 RED_X 图标。
     @Nullable
     public static TreasureMapTarget findTarget(MapState data) {
         for (MapIcon icon : data.getIcons()) {
@@ -71,12 +95,10 @@ public final class TreasureMapData {
         return null;
     }
 
-    // 将结构坐标压缩为稳定的两个 32 位坐标组合，用于玩家级去重集合。
     public static long pack(BlockPos pos) {
         return pack(pos.getX(), pos.getZ());
     }
 
-    // 将 X/Z 坐标压缩为与既有 Forge 数据兼容的 long 值。
     public static long pack(int x, int z) {
         return ((long) x << 32) ^ (z & 0xffffffffL);
     }

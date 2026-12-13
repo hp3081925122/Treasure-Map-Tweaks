@@ -5,7 +5,9 @@ import java.util.Optional;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.tags.StructureTags;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -19,7 +21,6 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
-import net.minecraft.server.permissions.Permissions;
 import org.hp.treasure_map_tweaks.Config;
 import org.hp.treasure_map_tweaks.Treasure_map_tweaks;
 
@@ -28,7 +29,7 @@ public final class TreasureMapTweaksCommands {
     private TreasureMapTweaksCommands() {
     }
 
-    // 注册仅用于验证藏宝图功能的服务端指令。
+    // 注册用于验证藏宝图功能的管理员服务端指令。
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(
@@ -38,10 +39,10 @@ public final class TreasureMapTweaksCommands {
         );
     }
 
-    // 通过 26.1.2 原版探索地图战利品函数生成测试藏宝图。
+    // 使用与原版沉船藏宝图一致的参数调用探索地图函数。
     private static int giveTestMap(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        LootParams params = new LootParams.Builder((net.minecraft.server.level.ServerLevel) player.level())
+        LootParams params = new LootParams.Builder((ServerLevel) player.level())
                 .withParameter(LootContextParams.ORIGIN, player.position())
                 .withParameter(LootContextParams.THIS_ENTITY, player)
                 .create(LootContextParamSets.CHEST);
@@ -49,13 +50,15 @@ public final class TreasureMapTweaksCommands {
         ItemStack map = ExplorationMapFunction.makeExplorationMap()
                 .setDestination(StructureTags.ON_TREASURE_MAPS)
                 .setMapDecoration(MapDecorationTypes.RED_X)
+                .setZoom((byte) 1)
                 .setSearchRadius(Config.treasureMapSearchRadius)
-                .setSkipKnownStructures(true)
+                .setSkipKnownStructures(false)
                 .build()
                 .apply(new ItemStack(Items.MAP), lootContext);
 
-        if (map.isEmpty()) {
-            source.sendFailure(Component.literal("No treasure structure found within the configured search radius."));
+        // 原版找不到结构时会原样返回空地图 Items.MAP，必须检查是否成功生成 FILLED_MAP。
+        if (!map.is(Items.FILLED_MAP)) {
+            source.sendFailure(Component.translatable("treasure_map_tweaks.command.no_structure"));
             return 0;
         }
 
@@ -64,7 +67,7 @@ public final class TreasureMapTweaksCommands {
             player.drop(map, false);
         }
         player.containerMenu.broadcastChanges();
-        source.sendSuccess(() -> Component.literal("Generated a treasure map for testing."), true);
+        source.sendSuccess(() -> Component.translatable("treasure_map_tweaks.command.generated"), true);
         return 1;
     }
 }

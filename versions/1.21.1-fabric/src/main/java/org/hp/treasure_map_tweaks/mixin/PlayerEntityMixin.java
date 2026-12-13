@@ -13,27 +13,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(PlayerEntity.class)
 public abstract class PlayerEntityMixin implements PlayerDataAccess {
     @Unique
-    private NbtCompound treasureMapTweaks$persistentData = new NbtCompound();
+    private NbtCompound treasureMapTweaks$data = new NbtCompound();
 
-    // 暴露普通业务类访问玩家持久化数据的稳定接口。
     @Override
-    public NbtCompound treasureMapTweaks$getPersistentData() {
-        return treasureMapTweaks$persistentData;
+    public NbtCompound treasureMapTweaks$getData() {
+        return treasureMapTweaks$data;
     }
 
-    // 从玩家 NBT 读取与 Forge 基线相同的 PlayerPersisted 容器。
+    // 读取玩家持久化数据，并兼容迁移历史版本的旧键。
     @Inject(method = "readCustomDataFromNbt", at = @At("TAIL"))
     private void treasureMapTweaks$readPersistentData(NbtCompound nbt, CallbackInfo ci) {
-        treasureMapTweaks$persistentData = nbt.contains(TreasureMapPlayerData.PERSISTED_NBT_TAG, 10)
-                ? nbt.getCompound(TreasureMapPlayerData.PERSISTED_NBT_TAG).copy()
-                : new NbtCompound();
+        treasureMapTweaks$data = TreasureMapPlayerData.readFromPlayerNbt(nbt);
     }
 
-    // 将玩家持久化数据写回 PlayerPersisted，保持世界存档契约。
+    // 仅写回模组专属键，避免覆盖其他模组的数据。
     @Inject(method = "writeCustomDataToNbt", at = @At("TAIL"))
     private void treasureMapTweaks$writePersistentData(NbtCompound nbt, CallbackInfo ci) {
-        if (!treasureMapTweaks$persistentData.isEmpty()) {
-            nbt.put(TreasureMapPlayerData.PERSISTED_NBT_TAG, treasureMapTweaks$persistentData.copy());
-        }
+        TreasureMapPlayerData.writeToPlayerNbt(treasureMapTweaks$data, nbt);
     }
 }

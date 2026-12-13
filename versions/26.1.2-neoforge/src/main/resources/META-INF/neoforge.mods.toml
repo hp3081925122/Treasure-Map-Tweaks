@@ -4,7 +4,7 @@ license = "${mod_license}"
 
 [[mods]]
 modId = "${mod_id}"
-version = "${mod_full_version}"
+version = "${mod_version}"
 displayName = "${mod_name}"
 authors = "${mod_authors}"
 description = '''${mod_description}'''

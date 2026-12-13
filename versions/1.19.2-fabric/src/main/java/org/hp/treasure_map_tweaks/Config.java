@@ -1,13 +1,5 @@
 package org.hp.treasure_map_tweaks;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,8 +10,24 @@ import org.slf4j.LoggerFactory;
 
 public final class Config {
     private static final Logger LOGGER = LoggerFactory.getLogger(Treasure_map_tweaks.MODID);
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final String PERSISTED_CONFIG_FILE = "treasure_map_tweaks.json";
+    private static final String CONFIG_FILE_NAME = "treasure_map_tweaks-common.toml";
+    private static final String DEFAULT_CONFIG = """
+            # 是否在藏宝图上显示玩家到藏宝地点的距离（仅客户端生效）。
+            # Whether to display the distance from the player to the treasure on the map (client-side only).
+            enableDistanceDisplay = true
+
+            # 是否在地图外显示玩家朝向箭头。
+            # Whether to show the player's facing direction arrow while outside the map.
+            enableOffMapDirection = true
+
+            # 是否让同一玩家的藏宝图避开已记录的藏宝地点。
+            # Whether treasure maps should avoid locations already recorded for the same player.
+            enableUniqueTreasureMaps = true
+
+            # 玩家级去重搜索使用的最大结构搜索环数，范围为1至128。数值越大，生成地图时的服务器开销越高。
+            # Maximum structure search rings used for per-player uniqueness, from 1 to 128.
+            treasureMapSearchRadius = 50
+            """;
 
     public static boolean enableDistanceDisplay = true;
     public static boolean enableOffMapDirection = true;
@@ -29,80 +37,69 @@ public final class Config {
     private Config() {
     }
 
-    // 从 Fabric 配置目录读取配置，缺少文件时写入带默认值的配置。
+    // 统一读取 Fabric 配置目录下的 TOML 配置，非法项仅回退该项默认值并记录日志。
     public static void load() {
-        Path configFile = FabricLoader.getInstance().getConfigDir().resolve(PERSISTED_CONFIG_FILE);
-        boolean writeDefaults = false;
+        Path configPath = FabricLoader.getInstance().getConfigDir().resolve(CONFIG_FILE_NAME);
+        enableDistanceDisplay = true;
+        enableOffMapDirection = true;
+        enableUniqueTreasureMaps = true;
+        treasureMapSearchRadius = 50;
 
         try {
-            if (Files.exists(configFile)) {
-                try (BufferedReader reader = Files.newBufferedReader(configFile, StandardCharsets.UTF_8)) {
-                    JsonElement element = JsonParser.parseReader(reader);
-                    if (!element.isJsonObject()) {
-                        throw new JsonParseException("Root value must be a JSON object");
-                    }
-                    JsonObject root = element.getAsJsonObject();
-                    enableDistanceDisplay = readBoolean(root, "enableDistanceDisplay", true);
-                    enableOffMapDirection = readBoolean(root, "enableOffMapDirection", true);
-                    enableUniqueTreasureMaps = readBoolean(root, "enableUniqueTreasureMaps", true);
-                    treasureMapSearchRadius = readInteger(root, "treasureMapSearchRadius", 50, 1, 128);
-                }
-            } else {
-                writeDefaults = true;
+            Files.createDirectories(configPath.getParent());
+            if (Files.notExists(configPath)) {
+                Files.writeString(configPath, DEFAULT_CONFIG, StandardCharsets.UTF_8);
+                LOGGER.info("Created default configuration at {}", configPath);
+                return;
             }
-        } catch (IOException | JsonParseException | IllegalStateException exception) {
-            LOGGER.error("Failed to load configuration from {}", configFile, exception);
-            enableDistanceDisplay = true;
-            enableOffMapDirection = true;
-            enableUniqueTreasureMaps = true;
-            treasureMapSearchRadius = 50;
-            writeDefaults = true;
-        }
 
-        if (writeDefaults) {
-            save(configFile);
-        }
-        LOGGER.info(
-                "Loaded configuration: distanceDisplay={}, offMapDirection={}, uniqueTreasureMaps={}, searchRadius={}",
-                enableDistanceDisplay,
-                enableOffMapDirection,
-                enableUniqueTreasureMaps,
-                treasureMapSearchRadius
-        );
-    }
+            for (String rawLine : Files.readAllLines(configPath, StandardCharsets.UTF_8)) {
+                int commentIndex = rawLine.indexOf('#');
+                String entry = (commentIndex >= 0 ? rawLine.substring(0, commentIndex) : rawLine).trim();
+                int separatorIndex = entry.indexOf('=');
+                if (separatorIndex <= 0) {
+                    continue;
+                }
 
-    // 读取布尔配置并在缺少或类型错误时回退到默认值。
-    private static boolean readBoolean(JsonObject root, String key, boolean defaultValue) {
-        JsonElement value = root.get(key);
-        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()
-                ? value.getAsBoolean()
-                : defaultValue;
-    }
-
-    // 读取并限制结构搜索半径，避免配置值导致异常的服务器开销。
-    private static int readInteger(JsonObject root, String key, int defaultValue, int minimum, int maximum) {
-        JsonElement value = root.get(key);
-        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
-            return defaultValue;
-        }
-        return Math.max(minimum, Math.min(maximum, value.getAsInt()));
-    }
-
-    // 将当前配置按稳定的 JSON 键写回 Fabric 配置目录。
-    private static void save(Path configFile) {
-        JsonObject root = new JsonObject();
-        root.addProperty("enableDistanceDisplay", enableDistanceDisplay);
-        root.addProperty("enableOffMapDirection", enableOffMapDirection);
-        root.addProperty("enableUniqueTreasureMaps", enableUniqueTreasureMaps);
-        root.addProperty("treasureMapSearchRadius", treasureMapSearchRadius);
-
-        try {
-            Files.createDirectories(configFile.getParent());
-            try (BufferedWriter writer = Files.newBufferedWriter(configFile, StandardCharsets.UTF_8)) {
-                GSON.toJson(root, writer);
+                String key = entry.substring(0, separatorIndex).trim();
+                String value = entry.substring(separatorIndex + 1).trim();
+                switch (key) {
+                    case "enableDistanceDisplay" -> enableDistanceDisplay = parseBoolean(key, value, true);
+                    case "enableOffMapDirection" -> enableOffMapDirection = parseBoolean(key, value, true);
+                    case "enableUniqueTreasureMaps" -> enableUniqueTreasureMaps = parseBoolean(key, value, true);
+                    case "treasureMapSearchRadius" -> treasureMapSearchRadius = parseIntInRange(key, value, 50, 1, 128);
+                    default -> {
+                    }
+                }
             }
         } catch (IOException exception) {
-            LOGGER.error("Failed to save configuration to {}", configFile, exception);
+            LOGGER.error("Failed to load configuration from {}; using defaults", configPath, exception);
+        }
+    }
+
+    private static boolean parseBoolean(String key, String value, boolean defaultValue) {
+        if ("true".equalsIgnoreCase(value)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(value)) {
+            return false;
+        }
+        LOGGER.warn("Invalid boolean value '{}' for config key '{}'; using default {}", value, key, defaultValue);
+        return defaultValue;
+    }
+
+    private static int parseIntInRange(String key, String value, int defaultValue, int min, int max) {
+        try {
+            int parsed = Integer.parseInt(value);
+            if (parsed < min || parsed > max) {
+                int clamped = Math.max(min, Math.min(max, parsed));
+                LOGGER.warn("Config key '{}' value {} out of range [{}..{}]; clamped to {}", key, parsed, min, max, clamped);
+                return clamped;
+            }
+            return parsed;
+        } catch (NumberFormatException exception) {
+            LOGGER.warn("Invalid integer value '{}' for config key '{}'; using default {}", value, key, defaultValue);
+            return defaultValue;
         }
     }
 }

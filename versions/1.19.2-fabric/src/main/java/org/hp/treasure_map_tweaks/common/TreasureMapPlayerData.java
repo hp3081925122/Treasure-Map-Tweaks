@@ -1,56 +1,102 @@
 package org.hp.treasure_map_tweaks.common;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
-import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.registry.RegistryKey;
+import net.minecraft.world.World;
 
 public final class TreasureMapPlayerData {
+    public static final String DATA_TAG = "treasure_map_tweaks_data";
     public static final String USED_TARGETS_TAG = "treasure_map_tweaks_used_targets";
-    private static final String PERSISTED_NBT_TAG = "ForgeData";
-    private static final Map<UUID, LongOpenHashSet> USED_TARGETS = new HashMap<>();
+    private static final String USED_TARGETS_BY_DIM_TAG = "treasure_map_tweaks_used_targets_by_dim";
+    private static final String LEGACY_FORGE_TAG = "ForgeData";
+    private static final String LEGACY_PERSISTED_TAG = "PlayerPersisted";
 
     private TreasureMapPlayerData() {
     }
 
-    // 返回玩家当前已记录目标的副本，避免搜索过程直接修改持久化集合。
-    public static LongOpenHashSet loadUsedTargets(ServerPlayerEntity player) {
-        return new LongOpenHashSet(USED_TARGETS.computeIfAbsent(player.getUuid(), ignored -> new LongOpenHashSet()));
-    }
-
-    // 记录新的结构目标；实际持久化由 PlayerEntity 的 NBT Mixin 在保存时完成。
-    public static void rememberTarget(ServerPlayerEntity player, BlockPos target) {
-        USED_TARGETS.computeIfAbsent(player.getUuid(), ignored -> new LongOpenHashSet()).add(TreasureMapData.pack(target));
-    }
-
-    // 从玩家 NBT 的 ForgeData 嵌套节点恢复既有目标集合。
-    public static void read(PlayerEntity player, NbtCompound entityData) {
+    // 读取玩家指定维度已记录的藏宝地点集合。
+    public static LongOpenHashSet loadUsedTargets(ServerPlayerEntity player, RegistryKey<World> dimension) {
         LongOpenHashSet targets = new LongOpenHashSet();
-        if (entityData.contains(PERSISTED_NBT_TAG, 10)) {
-            NbtCompound persisted = entityData.getCompound(PERSISTED_NBT_TAG);
-            if (persisted.contains(USED_TARGETS_TAG, 12)) {
-                for (long target : persisted.getLongArray(USED_TARGETS_TAG)) {
-                    targets.add(target);
-                }
-            }
+        NbtCompound data = ((PlayerDataAccess) player).treasureMapTweaks$getData();
+        if (World.OVERWORLD.equals(dimension)) {
+            addLongArray(data, USED_TARGETS_TAG, targets);
+            return targets;
         }
-        USED_TARGETS.put(player.getUuid(), targets);
+
+        if (data.contains(USED_TARGETS_BY_DIM_TAG, 10)) {
+            NbtCompound byDim = data.getCompound(USED_TARGETS_BY_DIM_TAG);
+            addLongArray(byDim, dimension.getValue().toString(), targets);
+        }
+        return targets;
     }
 
-    // 将玩家目标集合写回与 Forge 基线一致的 ForgeData NBT 节点。
-    public static void write(PlayerEntity player, NbtCompound entityData) {
-        LongOpenHashSet targets = USED_TARGETS.get(player.getUuid());
-        if (targets == null || targets.isEmpty()) {
+    // 将玩家新获得的藏宝地点按维度写回实体级持久化 NBT。
+    public static void rememberTarget(ServerPlayerEntity player, RegistryKey<World> dimension, BlockPos target) {
+        NbtCompound data = ((PlayerDataAccess) player).treasureMapTweaks$getData();
+        long packed = TreasureMapData.pack(target);
+        if (World.OVERWORLD.equals(dimension)) {
+            LongOpenHashSet targets = new LongOpenHashSet();
+            addLongArray(data, USED_TARGETS_TAG, targets);
+            if (targets.add(packed)) {
+                data.putLongArray(USED_TARGETS_TAG, targets.toLongArray());
+            }
             return;
         }
-        NbtCompound persisted = entityData.contains(PERSISTED_NBT_TAG, 10)
-                ? entityData.getCompound(PERSISTED_NBT_TAG)
+
+        NbtCompound byDim = data.contains(USED_TARGETS_BY_DIM_TAG, 10)
+                ? data.getCompound(USED_TARGETS_BY_DIM_TAG)
                 : new NbtCompound();
-        persisted.putLongArray(USED_TARGETS_TAG, targets.toLongArray());
-        entityData.put(PERSISTED_NBT_TAG, persisted);
+        String dimKey = dimension.getValue().toString();
+        LongOpenHashSet targets = new LongOpenHashSet();
+        addLongArray(byDim, dimKey, targets);
+        if (targets.add(packed)) {
+            byDim.putLongArray(dimKey, targets.toLongArray());
+            data.put(USED_TARGETS_BY_DIM_TAG, byDim);
+        }
+    }
+
+    // 从玩家 NBT 读取数据，并兼容迁移历史版本写入的旧键位置。
+    public static NbtCompound readFromPlayerNbt(NbtCompound nbt) {
+        NbtCompound data = nbt.contains(DATA_TAG, 10) ? nbt.getCompound(DATA_TAG).copy() : new NbtCompound();
+        LongOpenHashSet overworldTargets = new LongOpenHashSet();
+        addLongArray(data, USED_TARGETS_TAG, overworldTargets);
+        int beforeMigration = overworldTargets.size();
+
+        addLongArray(nbt, USED_TARGETS_TAG, overworldTargets);
+        if (nbt.contains(LEGACY_PERSISTED_TAG, 10)) {
+            addLongArray(nbt.getCompound(LEGACY_PERSISTED_TAG), USED_TARGETS_TAG, overworldTargets);
+        }
+        if (nbt.contains(LEGACY_FORGE_TAG, 10)) {
+            NbtCompound forgeData = nbt.getCompound(LEGACY_FORGE_TAG);
+            addLongArray(forgeData, USED_TARGETS_TAG, overworldTargets);
+            if (forgeData.contains(LEGACY_PERSISTED_TAG, 10)) {
+                addLongArray(forgeData.getCompound(LEGACY_PERSISTED_TAG), USED_TARGETS_TAG, overworldTargets);
+            }
+        }
+
+        if (overworldTargets.size() > beforeMigration) {
+            data.putLongArray(USED_TARGETS_TAG, overworldTargets.toLongArray());
+        }
+        return data;
+    }
+
+    // 仅写入模组专属根键，避免覆盖其他模组的 PlayerPersisted 或 ForgeData 容器。
+    public static void writeToPlayerNbt(NbtCompound data, NbtCompound nbt) {
+        if (!data.isEmpty()) {
+            nbt.put(DATA_TAG, data.copy());
+        } else {
+            nbt.remove(DATA_TAG);
+        }
+    }
+
+    private static void addLongArray(NbtCompound container, String key, LongOpenHashSet out) {
+        if (container.contains(key, 12)) {
+            for (long value : container.getLongArray(key)) {
+                out.add(value);
+            }
+        }
     }
 }

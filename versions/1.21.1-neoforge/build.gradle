@@ -12,7 +12,7 @@ version = mod_version
 
 // 保持正式 JAR 的基础名称稳定。
 base {
-    archivesName = mod_id
+    archivesName = "${mod_id}-${minecraft_version}-neoforge"
 }
 
 // 1.21.1 NeoForge 使用 Java 21 工具链。
@@ -62,7 +62,6 @@ repositories {
 }
 
 dependencies {
-    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
 
 // 处理 NeoForge 模组元数据并固定资源编码。

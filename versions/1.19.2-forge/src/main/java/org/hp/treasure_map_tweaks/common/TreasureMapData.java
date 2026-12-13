@@ -4,9 +4,11 @@ import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.maps.MapDecoration;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
@@ -34,23 +36,44 @@ public final class TreasureMapData {
         return null;
     }
 
+    // 优先查玩家背包、副手与光标，再查附近物品展示框，避免客户端 MapItemSavedData(x=0,z=0) 算错坐标。
     @Nullable
-    public static TreasureMapTarget findTarget(Player player, int mapId) {
-        // 优先从玩家背包和副手的物品NBT中取得目标，避免客户端地图数据缺少目标信息。
+    public static TreasureMapTarget findTarget(Player player, @Nullable Level level, int mapId) {
         for (ItemStack stack : player.getInventory().items) {
-            Integer stackMapId = MapItem.getMapId(stack);
-            if (stackMapId != null && stackMapId == mapId) {
-                TreasureMapTarget target = findTarget(stack);
-                if (target != null) {
-                    return target;
-                }
+            TreasureMapTarget target = matchStackTarget(stack, mapId);
+            if (target != null) {
+                return target;
             }
         }
 
-        ItemStack offhand = player.getOffhandItem();
-        Integer offhandMapId = MapItem.getMapId(offhand);
-        if (offhandMapId != null && offhandMapId == mapId) {
-            return findTarget(offhand);
+        TreasureMapTarget offhandTarget = matchStackTarget(player.getOffhandItem(), mapId);
+        if (offhandTarget != null) {
+            return offhandTarget;
+        }
+
+        if (player.containerMenu != null) {
+            TreasureMapTarget carriedTarget = matchStackTarget(player.containerMenu.getCarried(), mapId);
+            if (carriedTarget != null) {
+                return carriedTarget;
+            }
+        }
+
+        if (level != null) {
+            for (ItemFrame frame : level.getEntitiesOfClass(ItemFrame.class, player.getBoundingBox().inflate(64.0D))) {
+                TreasureMapTarget frameTarget = matchStackTarget(frame.getItem(), mapId);
+                if (frameTarget != null) {
+                    return frameTarget;
+                }
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static TreasureMapTarget matchStackTarget(ItemStack stack, int mapId) {
+        Integer stackMapId = MapItem.getMapId(stack);
+        if (stackMapId != null && stackMapId == mapId) {
+            return findTarget(stack);
         }
         return null;
     }
@@ -71,7 +94,6 @@ public final class TreasureMapData {
     }
 
     public static long pack(BlockPos pos) {
-        // 使用固定的X/Z长整型编码保存玩家已经领取过的结构坐标。
         return pack(pos.getX(), pos.getZ());
     }
 

@@ -27,7 +27,7 @@ public final class TreasureMapTweaksCommands {
 
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
-        // 注册仅用于验证藏宝图功能的服务端指令。
+        // 注册用于验证藏宝图功能的管理员服务端指令。
         event.getDispatcher().register(
                 Commands.literal("treasure_map_tweaks")
                         .requires(source -> source.hasPermission(2))
@@ -36,7 +36,7 @@ public final class TreasureMapTweaksCommands {
     }
 
     private static int giveTestMap(CommandSourceStack source) throws CommandSyntaxException {
-        // 使用1.19.2的LootContext构造器调用原版探索地图函数。
+        // 使用1.19.2的LootContext构造器与原版沉船藏宝图参数调用探索地图函数。
         ServerPlayer player = source.getPlayerOrException();
         LootContext context = new LootContext.Builder(source.getLevel())
                 .withParameter(LootContextParams.ORIGIN, player.position())
@@ -45,13 +45,15 @@ public final class TreasureMapTweaksCommands {
         ItemStack map = ExplorationMapFunction.makeExplorationMap()
                 .setDestination(StructureTags.ON_TREASURE_MAPS)
                 .setMapDecoration(MapDecoration.Type.RED_X)
+                .setZoom((byte) 1)
                 .setSearchRadius(Config.treasureMapSearchRadius)
-                .setSkipKnownStructures(true)
+                .setSkipKnownStructures(false)
                 .build()
                 .apply(new ItemStack(Items.MAP), context);
 
-        if (map.isEmpty()) {
-            source.sendFailure(Component.literal("No treasure structure found within the configured search radius."));
+        // 原版找不到结构时会原样返回空地图 Items.MAP，必须检查是否成功生成 FILLED_MAP。
+        if (!map.is(Items.FILLED_MAP)) {
+            source.sendFailure(Component.translatable("treasure_map_tweaks.command.no_structure"));
             return 0;
         }
 
@@ -60,7 +62,7 @@ public final class TreasureMapTweaksCommands {
             player.drop(map, false);
         }
         player.containerMenu.broadcastChanges();
-        source.sendSuccess(Component.literal("Generated a treasure map for testing."), true);
+        source.sendSuccess(Component.translatable("treasure_map_tweaks.command.generated"), true);
         return 1;
     }
 }

@@ -8,6 +8,7 @@ import net.minecraft.tags.StructureTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.functions.ExplorationMapFunction;
@@ -32,30 +33,36 @@ public abstract class ExplorationMapFunctionMixin {
     @Final
     private TagKey<Structure> destination;
 
-    // 在原版探索地图开始查找目标时建立当前玩家的去重上下文。
+    // 在原版探索地图开始查找目标时压入当前玩家的去重栈帧。
     @Inject(method = "run", at = @At("HEAD"))
     private void treasureMapTweaks$beginSearch(ItemStack stack, LootContext context, CallbackInfoReturnable<ItemStack> callbackInfo) {
-        if (!Config.enableUniqueTreasureMaps || !StructureTags.ON_TREASURE_MAPS.equals(destination)) {
+        if (!Config.enableUniqueTreasureMaps
+                || !StructureTags.ON_TREASURE_MAPS.equals(destination)
+                || !stack.is(Items.MAP)
+                || context.getOptionalParameter(LootContextParams.ORIGIN) == null) {
+            TreasureMapSearchContext.pushNoop();
             return;
         }
 
         Entity entity = context.getOptionalParameter(LootContextParams.THIS_ENTITY);
         if (entity instanceof ServerPlayer player) {
-            TreasureMapSearchContext.begin(
+            TreasureMapSearchContext.push(
                     player,
-                    TreasureMapPlayerData.loadUsedTargets(player),
+                    TreasureMapPlayerData.loadUsedTargets(player, context.getLevel().dimension()),
                     Config.treasureMapSearchRadius
             );
+        } else {
+            TreasureMapSearchContext.pushNoop();
         }
     }
 
-    // 无论原版地图函数是否找到目标，都清理本次搜索上下文。
+    // 无论原版地图函数是否找到目标，都弹出本次搜索栈帧。
     @Inject(method = "run", at = @At("RETURN"))
     private void treasureMapTweaks$clearSearch(ItemStack stack, LootContext context, CallbackInfoReturnable<ItemStack> callbackInfo) {
-        TreasureMapSearchContext.clear();
+        TreasureMapSearchContext.pop();
     }
 
-    // 限制原版结构搜索半径并记录最终找到的玩家级唯一目标。
+    // 使用配置项指定的最大搜索环数，并按维度记录最终找到的玩家级唯一目标。
     @Redirect(
             method = "run",
             at = @At(
@@ -76,10 +83,10 @@ public abstract class ExplorationMapFunctionMixin {
         }
 
         try {
-            int effectiveRadius = Math.min(searchRadius, state.searchRadius());
+            int effectiveRadius = state.searchRadius();
             BlockPos target = level.findNearestMapStructure(destination, origin, effectiveRadius, skipKnownStructures);
             if (target != null) {
-                TreasureMapPlayerData.rememberTarget(state.player(), target);
+                TreasureMapPlayerData.rememberTarget(state.player(), level.dimension(), target);
             } else {
                 LOGGER.warn(
                         "No unused treasure structure found for player {} within {} search rings",
@@ -88,8 +95,11 @@ public abstract class ExplorationMapFunctionMixin {
                 );
             }
             return target;
+        } catch (Throwable throwable) {
+            TreasureMapSearchContext.popIfTop(state);
+            throw throwable;
         } finally {
-            TreasureMapSearchContext.clear();
+            state.deactivate();
         }
     }
 }

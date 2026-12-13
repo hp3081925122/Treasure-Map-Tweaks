@@ -3,6 +3,7 @@ package org.hp.treasure_map_tweaks.mixin;
 import com.mojang.logging.LogUtils;
 import net.minecraft.entity.Entity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.loot.context.LootContext;
 import net.minecraft.loot.context.LootContextParameters;
 import net.minecraft.loot.function.ExplorationMapLootFunction;
@@ -32,32 +33,37 @@ public abstract class ExplorationMapLootFunctionMixin {
     @Final
     private TagKey<Structure> destination;
 
-    // 在原版探索地图函数开始时绑定当前玩家的已用藏宝地点。
+    // 在原版探索地图函数开始时压入玩家级去重搜索栈帧。
     @Inject(method = "process", at = @At("HEAD"))
     private void treasureMapTweaks$beginSearch(ItemStack stack, LootContext context, CallbackInfoReturnable<ItemStack> cir) {
-        if (!Config.enableUniqueTreasureMaps || !StructureTags.ON_TREASURE_MAPS.equals(destination)) {
+        if (!Config.enableUniqueTreasureMaps
+                || !StructureTags.ON_TREASURE_MAPS.equals(destination)
+                || !stack.isOf(Items.MAP)
+                || !context.hasParameter(LootContextParameters.ORIGIN)
+                || !context.hasParameter(LootContextParameters.THIS_ENTITY)) {
+            TreasureMapSearchContext.pushNoop();
             return;
         }
 
-        if (context.hasParameter(LootContextParameters.THIS_ENTITY)) {
-            Entity entity = context.get(LootContextParameters.THIS_ENTITY);
-            if (entity instanceof ServerPlayerEntity player) {
-                TreasureMapSearchContext.begin(
-                        player,
-                        TreasureMapPlayerData.loadUsedTargets(player),
-                        Config.treasureMapSearchRadius
-                );
-            }
+        Entity entity = context.get(LootContextParameters.THIS_ENTITY);
+        if (entity instanceof ServerPlayerEntity player) {
+            TreasureMapSearchContext.push(
+                    player,
+                    TreasureMapPlayerData.loadUsedTargets(player, context.getWorld().getRegistryKey()),
+                    Config.treasureMapSearchRadius
+            );
+        } else {
+            TreasureMapSearchContext.pushNoop();
         }
     }
 
-    // 无论探索地图函数是否提前返回，都清理本线程搜索状态。
+    // 无论探索地图函数是否提前返回，都弹出本次搜索栈帧。
     @Inject(method = "process", at = @At("RETURN"))
     private void treasureMapTweaks$clearSearch(ItemStack stack, LootContext context, CallbackInfoReturnable<ItemStack> cir) {
-        TreasureMapSearchContext.clear();
+        TreasureMapSearchContext.pop();
     }
 
-    // 将结构定位半径限制为配置值，并在成功后记录本玩家使用过的结构坐标。
+    // 使用配置项指定的搜索半径，并在成功后按维度记录玩家已用结构坐标。
     @Redirect(
             method = "process",
             at = @At(
@@ -78,10 +84,10 @@ public abstract class ExplorationMapLootFunctionMixin {
         }
 
         try {
-            int effectiveRadius = Math.min(searchRadius, state.searchRadius());
+            int effectiveRadius = state.searchRadius();
             BlockPos target = world.locateStructure(destination, origin, effectiveRadius, skipExistingChunks);
             if (target != null) {
-                TreasureMapPlayerData.rememberTarget(state.player(), target);
+                TreasureMapPlayerData.rememberTarget(state.player(), world.getRegistryKey(), target);
             } else {
                 LOGGER.warn(
                         "No unused treasure structure found for player {} within {} search rings",
@@ -90,8 +96,11 @@ public abstract class ExplorationMapLootFunctionMixin {
                 );
             }
             return target;
+        } catch (Throwable throwable) {
+            TreasureMapSearchContext.popIfTop(state);
+            throw throwable;
         } finally {
-            TreasureMapSearchContext.clear();
+            state.deactivate();
         }
     }
 }

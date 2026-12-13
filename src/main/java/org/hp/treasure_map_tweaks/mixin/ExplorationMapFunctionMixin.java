@@ -8,6 +8,7 @@ import net.minecraft.tags.StructureTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.functions.ExplorationMapFunction;
@@ -34,23 +35,29 @@ public abstract class ExplorationMapFunctionMixin {
 
     @Inject(method = "run", at = @At("HEAD"))
     private void treasureMapTweaks$beginSearch(ItemStack stack, LootContext context, CallbackInfoReturnable<ItemStack> cir) {
-        if (!Config.enableUniqueTreasureMaps || !StructureTags.ON_TREASURE_MAPS.equals(destination)) {
+        if (!Config.enableUniqueTreasureMaps
+                || !StructureTags.ON_TREASURE_MAPS.equals(destination)
+                || !stack.is(Items.MAP)
+                || context.getParamOrNull(LootContextParams.ORIGIN) == null) {
+            TreasureMapSearchContext.pushNoop();
             return;
         }
 
         Entity entity = context.getParamOrNull(LootContextParams.THIS_ENTITY);
         if (entity instanceof ServerPlayer player) {
-            TreasureMapSearchContext.begin(
+            TreasureMapSearchContext.push(
                     player,
-                    TreasureMapPlayerData.loadUsedTargets(player),
+                    TreasureMapPlayerData.loadUsedTargets(player, context.getLevel().dimension()),
                     Config.treasureMapSearchRadius
             );
+        } else {
+            TreasureMapSearchContext.pushNoop();
         }
     }
 
     @Inject(method = "run", at = @At("RETURN"))
     private void treasureMapTweaks$clearSearch(ItemStack stack, LootContext context, CallbackInfoReturnable<ItemStack> cir) {
-        TreasureMapSearchContext.clear();
+        TreasureMapSearchContext.pop();
     }
 
     @Redirect(
@@ -73,24 +80,29 @@ public abstract class ExplorationMapFunctionMixin {
         }
 
         try {
+            // 使用配置项指定的最大搜索环数，使 1..128 范围全部实际生效。
+            int effectiveRadius = state.searchRadius();
             BlockPos target = level.findNearestMapStructure(
                     destination,
                     origin,
-                    Math.min(searchRadius, state.searchRadius()),
+                    effectiveRadius,
                     skipKnownStructures
             );
             if (target != null) {
-                TreasureMapPlayerData.rememberTarget(state.player(), target);
+                TreasureMapPlayerData.rememberTarget(state.player(), level.dimension(), target);
             } else {
                 LOGGER.warn(
                         "No unused treasure structure found for player {} within {} search rings",
                         state.player().getGameProfile().getName(),
-                        Math.min(searchRadius, state.searchRadius())
+                        effectiveRadius
                 );
             }
             return target;
+        } catch (Throwable throwable) {
+            TreasureMapSearchContext.popIfTop(state);
+            throw throwable;
         } finally {
-            TreasureMapSearchContext.clear();
+            state.deactivate();
         }
     }
 }

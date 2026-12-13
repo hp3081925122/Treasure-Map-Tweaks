@@ -24,7 +24,7 @@ public final class TreasureMapTweaksCommands {
     private TreasureMapTweaksCommands() {
     }
 
-    // 注册仅用于验证藏宝图功能的服务端指令。
+    // 注册用于验证藏宝图功能的管理员服务端指令。
     public static void register(
             CommandDispatcher<ServerCommandSource> dispatcher,
             CommandRegistryAccess registryAccess,
@@ -37,7 +37,7 @@ public final class TreasureMapTweaksCommands {
         );
     }
 
-    // 通过原版探索地图战利品函数生成藏宝图，使测试覆盖实际去重逻辑。
+    // 使用与原版沉船藏宝图一致的参数调用探索地图函数。
     private static int giveTestMap(ServerCommandSource source) throws CommandSyntaxException {
         ServerPlayerEntity player = source.getPlayerOrThrow();
         ServerWorld world = source.getWorld();
@@ -46,25 +46,26 @@ public final class TreasureMapTweaksCommands {
                 .addOptional(LootContextParameters.THIS_ENTITY, player)
                 .build(LootContextTypes.CHEST);
         LootContext lootContext = new LootContext.Builder(parameters).build(Optional.empty());
-        // 构建器的公开返回类型是 LootFunction，转换为其已确认的探索地图实现后调用 process。
-        ExplorationMapLootFunction function = (ExplorationMapLootFunction) ExplorationMapLootFunction.builder()
+        ItemStack map = ExplorationMapLootFunction.builder()
                 .withDestination(StructureTags.ON_TREASURE_MAPS)
                 .withDecoration(MapDecorationTypes.RED_X)
-                .withZoom((byte) 2)
+                .withZoom((byte) 1)
                 .searchRadius(Config.treasureMapSearchRadius)
-                .withSkipExistingChunks(true)
-                .build();
-        ItemStack map = function.process(new ItemStack(Items.MAP), lootContext);
+                .withSkipExistingChunks(false)
+                .build()
+                .apply(new ItemStack(Items.MAP), lootContext);
 
-        if (map.isEmpty()) {
-            source.sendError(Text.literal("No treasure structure found within the configured search radius."));
+        // 原版找不到结构时会原样返回空地图 Items.MAP，必须检查是否成功生成 FILLED_MAP。
+        if (!map.isOf(Items.FILLED_MAP)) {
+            source.sendError(Text.translatable("treasure_map_tweaks.command.no_structure"));
             return 0;
         }
 
         if (!player.giveItemStack(map)) {
             player.dropItem(map, false);
         }
-        source.sendFeedback(() -> Text.literal("Generated a treasure map for testing."), true);
+        player.currentScreenHandler.sendContentUpdates();
+        source.sendFeedback(() -> Text.translatable("treasure_map_tweaks.command.generated"), true);
         return 1;
     }
 }

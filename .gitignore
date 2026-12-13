@@ -19,3 +19,7 @@ hs_err_pid*
 
 # Common working directory
 run
+
+# Migration documentation (local only)
+*迁移文档*.md
+docs/迁移/

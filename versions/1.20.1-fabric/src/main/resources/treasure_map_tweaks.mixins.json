@@ -8,7 +8,8 @@
     "ChunkGeneratorMixin",
     "ExplorationMapLootFunctionMixin",
     "MapStateMixin",
-    "PlayerEntityMixin"
+    "PlayerEntityMixin",
+    "ServerPlayerEntityMixin"
   ],
   "client": [
     "client.MapRendererMixin"

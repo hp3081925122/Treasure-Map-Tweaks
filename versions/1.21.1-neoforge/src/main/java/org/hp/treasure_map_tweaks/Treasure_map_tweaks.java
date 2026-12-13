@@ -9,9 +9,10 @@ import net.neoforged.fml.config.ModConfig;
 public final class Treasure_map_tweaks {
     public static final String MODID = "treasure_map_tweaks";
 
-    // 注册公共配置并把配置加载事件绑定到当前模组事件总线。
+    // 注册公共配置并分别监听加载与重载事件，避免卸载事件读取已失效配置。
     public Treasure_map_tweaks(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
         modEventBus.addListener(Config::onLoad);
+        modEventBus.addListener(Config::onReload);
     }
 }

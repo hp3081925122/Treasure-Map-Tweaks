@@ -5,10 +5,10 @@ plugins {
 }
 
 group = mod_group_id
-version = "${minecraft_version}-fabric-${mod_version}"
+version = mod_version
 
 base {
-    archivesName = mod_id
+    archivesName = "${mod_id}-${minecraft_version}-fabric"
 }
 
 java {
@@ -58,8 +58,9 @@ processResources {
             mod_id: mod_id,
             mod_name: mod_name,
             mod_license: mod_license,
+            mod_authors: mod_authors,
             mod_description: mod_description,
-            version: project.version
+            mod_version: project.version
     ]
 
     inputs.properties replaceProperties

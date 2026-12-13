@@ -1,32 +1,108 @@
 package org.hp.treasure_map_tweaks.common;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 
 public final class TreasureMapSearchContext {
-    private static final ThreadLocal<State> CURRENT = new ThreadLocal<>();
+    private static final State NOOP = new State(null, null, 0, false);
+    private static final ThreadLocal<Deque<State>> STACK = new ThreadLocal<>();
 
     private TreasureMapSearchContext() {
     }
 
-    public static void begin(ServerPlayer player, LongOpenHashSet usedTargets, int searchRadius) {
-        CURRENT.set(new State(player, usedTargets, searchRadius));
+    public static State push(ServerPlayer player, LongOpenHashSet usedTargets, int searchRadius) {
+        State state = new State(player, usedTargets, searchRadius, true);
+        pushFrame(state);
+        return state;
+    }
+
+    public static void pushNoop() {
+        pushFrame(NOOP);
+    }
+
+    private static void pushFrame(State state) {
+        Deque<State> deque = STACK.get();
+        if (deque == null) {
+            deque = new ArrayDeque<>();
+            STACK.set(deque);
+        }
+        deque.push(state);
     }
 
     public static boolean isExcluded(BlockPos position) {
-        State state = CURRENT.get();
+        State state = current();
         return state != null && state.usedTargets().contains(TreasureMapData.pack(position));
     }
 
+    @Nullable
     public static State current() {
-        return CURRENT.get();
+        Deque<State> deque = STACK.get();
+        if (deque == null || deque.isEmpty()) {
+            return null;
+        }
+        State state = deque.peek();
+        return state != null && state.isActive() ? state : null;
     }
 
-    public static void clear() {
-        CURRENT.remove();
+    public static void pop() {
+        Deque<State> deque = STACK.get();
+        if (deque == null || deque.isEmpty()) {
+            return;
+        }
+        deque.pop();
+        if (deque.isEmpty()) {
+            STACK.remove();
+        }
     }
 
-    public record State(ServerPlayer player, LongOpenHashSet usedTargets, int searchRadius) {
+    public static void popIfTop(State expected) {
+        Deque<State> deque = STACK.get();
+        if (deque == null || deque.isEmpty()) {
+            return;
+        }
+        if (deque.peek() == expected) {
+            deque.pop();
+        }
+        if (deque.isEmpty()) {
+            STACK.remove();
+        }
+    }
+
+    public static final class State {
+        private final ServerPlayer player;
+        private final LongOpenHashSet usedTargets;
+        private final int searchRadius;
+        private boolean active;
+
+        private State(ServerPlayer player, LongOpenHashSet usedTargets, int searchRadius, boolean active) {
+            this.player = player;
+            this.usedTargets = usedTargets;
+            this.searchRadius = searchRadius;
+            this.active = active;
+        }
+
+        public ServerPlayer player() {
+            return player;
+        }
+
+        public LongOpenHashSet usedTargets() {
+            return usedTargets;
+        }
+
+        public int searchRadius() {
+            return searchRadius;
+        }
+
+        public boolean isActive() {
+            return active;
+        }
+
+        public void deactivate() {
+            this.active = false;
+        }
     }
 }
